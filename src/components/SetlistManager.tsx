@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { Setlist, SetlistSong, UserRole } from '../types';
 import { SongMetadata, saveSetlist, clearSetlistSongs, deleteSetlist, fetchSetlistsFromCloud } from '../lib/db';
+import { DatePickerField, TimePickerField } from './DateTimePicker';
 import { motion, AnimatePresence } from 'motion/react';
 
 interface SetlistManagerProps {
@@ -527,15 +528,6 @@ function QuickDateChangerModal({ setlist, onClose, onSave }: QuickDateChangerMod
   const [notes, setNotes] = useState(setlist.notes || '');
   const [saving, setSaving] = useState(false);
 
-  // Quick preset shortcuts
-  const setQuickSunday = (offsetWeeks: number = 0) => {
-    const d = new Date();
-    const day = d.getDay();
-    const diff = d.getDate() + (7 - day) % 7 + (offsetWeeks * 7);
-    const targetSun = new Date(d.setDate(diff));
-    setDate(targetSun.toISOString().split('T')[0]);
-  };
-
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !date.trim()) return;
@@ -580,55 +572,17 @@ function QuickDateChangerModal({ setlist, onClose, onSave }: QuickDateChangerMod
             />
           </div>
 
-          {/* Quick Date Presets */}
-          <div className="space-y-1 text-left">
-            <label className="text-[10px] font-mono uppercase text-zinc-400 font-bold">1-Tap Date Shortcuts</label>
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <button
-                type="button"
-                onClick={() => setQuickSunday(0)}
-                className="px-2.5 py-1 rounded-lg bg-[#090A0F] hover:bg-[#1A1C26] border border-[#1E202B] text-amber-400 text-xs font-mono font-bold cursor-pointer"
-              >
-                This Sunday
-              </button>
-              <button
-                type="button"
-                onClick={() => setQuickSunday(1)}
-                className="px-2.5 py-1 rounded-lg bg-[#090A0F] hover:bg-[#1A1C26] border border-[#1E202B] text-amber-400 text-xs font-mono font-bold cursor-pointer"
-              >
-                Next Sunday
-              </button>
-              <button
-                type="button"
-                onClick={() => setDate(new Date().toISOString().split('T')[0])}
-                className="px-2.5 py-1 rounded-lg bg-[#090A0F] hover:bg-[#1A1C26] border border-[#1E202B] text-zinc-300 text-xs font-mono cursor-pointer"
-              >
-                Today
-              </button>
-            </div>
-          </div>
-
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1 text-left">
-              <label className="text-[11px] font-mono uppercase font-bold text-zinc-400">Date *</label>
-              <input
-                type="date"
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
-                required
-                className="w-full p-2.5 bg-[#090A0F] border border-[#1E202B] focus:border-amber-500/50 rounded-xl text-white outline-none text-xs font-mono"
-              />
-            </div>
-            <div className="space-y-1 text-left">
-              <label className="text-[11px] font-mono uppercase font-bold text-zinc-400">Time</label>
-              <input
-                type="text"
-                value={time}
-                onChange={(e) => setTime(e.target.value)}
-                placeholder="09:00 AM"
-                className="w-full p-2.5 bg-[#090A0F] border border-[#1E202B] focus:border-amber-500/50 rounded-xl text-white outline-none text-xs font-mono"
-              />
-            </div>
+            <DatePickerField
+              label="Date *"
+              value={date}
+              onChange={setDate}
+            />
+            <TimePickerField
+              label="Time"
+              value={time}
+              onChange={setTime}
+            />
           </div>
 
           <div className="space-y-1 text-left">
@@ -703,13 +657,13 @@ function SetlistEditorModal({
   const [songSearchQuery, setSongSearchQuery] = useState<string>('');
   const [saving, setSaving] = useState<boolean>(false);
 
-  // Helper to get upcoming Sunday date as default YYYY-MM-DD
+  // Helper to get today's date as default YYYY-MM-DD (works for any day of the week)
   const getDefaultDate = () => {
     const d = new Date();
-    const day = d.getDay();
-    const diff = d.getDate() + (7 - day) % 7;
-    const nextSun = new Date(d.setDate(diff));
-    return nextSun.toISOString().split('T')[0];
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
   };
 
   React.useEffect(() => {
@@ -909,76 +863,18 @@ function SetlistEditorModal({
                 </div>
               </div>
 
-              {/* Date & Time Row with 1-Tap Date Picker Buttons */}
+              {/* Date & Time Row with Calendar & Clock Pickers */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-1.5 text-left">
-                  <div className="flex items-center justify-between">
-                    <label className="text-[11px] font-mono uppercase font-bold text-zinc-400">
-                      Service Date *
-                    </label>
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const d = new Date();
-                          const day = d.getDay();
-                          const diff = d.getDate() + (7 - day) % 7;
-                          setDate(new Date(d.setDate(diff)).toISOString().split('T')[0]);
-                        }}
-                        className="text-[10px] font-mono text-amber-400 hover:underline"
-                      >
-                        This Sun
-                      </button>
-                      <span className="text-zinc-600">|</span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const d = new Date();
-                          const day = d.getDay();
-                          const diff = d.getDate() + (7 - day) % 7 + 7;
-                          setDate(new Date(d.setDate(diff)).toISOString().split('T')[0]);
-                        }}
-                        className="text-[10px] font-mono text-amber-400 hover:underline"
-                      >
-                        Next Sun
-                      </button>
-                    </div>
-                  </div>
-                  <input
-                    type="date"
-                    value={date}
-                    onChange={(e) => setDate(e.target.value)}
-                    required
-                    className="w-full p-2.5 bg-[#090A0F] border border-[#1E202B] focus:border-amber-500/50 rounded-xl text-white outline-none text-xs font-mono"
-                  />
-                </div>
-
-                <div className="space-y-1.5 text-left">
-                  <div className="flex items-center justify-between">
-                    <label className="text-[11px] font-mono uppercase font-bold text-zinc-400">
-                      Service Time
-                    </label>
-                    <div className="flex items-center gap-1.5">
-                      {['09:00 AM', '10:30 AM', '06:30 PM'].map((preset) => (
-                        <button
-                          key={preset}
-                          type="button"
-                          onClick={() => setTime(preset)}
-                          className="text-[10px] font-mono text-zinc-400 hover:text-amber-400"
-                        >
-                          {preset}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  <input
-                    type="text"
-                    value={time}
-                    onChange={(e) => setTime(e.target.value)}
-                    placeholder="e.g. 09:00 AM"
-                    className="w-full p-2.5 bg-[#090A0F] border border-[#1E202B] focus:border-amber-500/50 rounded-xl text-white outline-none text-xs font-mono"
-                  />
-                </div>
+                <DatePickerField
+                  label="Service Date *"
+                  value={date}
+                  onChange={setDate}
+                />
+                <TimePickerField
+                  label="Service Time"
+                  value={time}
+                  onChange={setTime}
+                />
               </div>
 
               {/* 🎵 SETLIST SONG ORDER BUILDER */}

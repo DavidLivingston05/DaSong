@@ -3,6 +3,7 @@ import { Calendar, Plus, Check, X, Music } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Setlist, Song } from '../../types';
 import { addSongToSetlist, saveSetlist, SongMetadata } from '../../lib/db';
+import { DatePickerField, TimePickerField } from '../DateTimePicker';
 
 interface AddToSetlistModalProps {
   isOpen: boolean;
@@ -24,10 +25,10 @@ export default function AddToSetlistModal({
   const [newSetTime, setNewSetTime] = useState<string>('09:00 AM');
   const [newSetDate, setNewSetDate] = useState<string>(() => {
     const d = new Date();
-    const day = d.getDay();
-    const diff = d.getDate() + (7 - day) % 7;
-    const nextSun = new Date(d.setDate(diff));
-    return nextSun.toISOString().split('T')[0];
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
   });
   const [addedSetlistId, setAddedSetlistId] = useState<string | null>(null);
 
@@ -217,31 +218,17 @@ export default function AddToSetlistModal({
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-mono uppercase font-bold text-zinc-400">
-                      Date
-                    </label>
-                    <input
-                      type="date"
-                      value={newSetDate}
-                      onChange={(e) => setNewSetDate(e.target.value)}
-                      required
-                      className="w-full p-2.5 bg-[#090A0F] border border-[#1E202B] focus:border-amber-500/50 rounded-xl text-white outline-none text-xs font-mono"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-mono uppercase font-bold text-zinc-400">
-                      Time
-                    </label>
-                    <input
-                      type="text"
-                      value={newSetTime}
-                      onChange={(e) => setNewSetTime(e.target.value)}
-                      placeholder="09:00 AM"
-                      className="w-full p-2.5 bg-[#090A0F] border border-[#1E202B] focus:border-amber-500/50 rounded-xl text-white outline-none text-xs font-mono"
-                    />
-                  </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <DatePickerField
+                    label="Date"
+                    value={newSetDate}
+                    onChange={setNewSetDate}
+                  />
+                  <TimePickerField
+                    label="Time"
+                    value={newSetTime}
+                    onChange={setNewSetTime}
+                  />
                 </div>
 
                 <div className="flex gap-2 justify-end pt-2">
