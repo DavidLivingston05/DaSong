@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dasong-pwa-v14';
+const CACHE_NAME = 'dasong-pwa-v15';
 
 // Pre-cache core shell
 const PRECACHE_ASSETS = [

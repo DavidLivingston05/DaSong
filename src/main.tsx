@@ -61,7 +61,7 @@ createRoot(document.getElementById('root')!).render(
 // Register active Service Worker for PWA offline support & auto-updates
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js?v=14').then((reg) => {
+    navigator.serviceWorker.register('/sw.js?v=15').then((reg) => {
       // If a waiting worker already exists (from earlier fetch), notify immediately
       if (reg.waiting) {
         window.dispatchEvent(new CustomEvent('pwa-update-available', { detail: { registration: reg } }));
