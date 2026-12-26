@@ -161,14 +161,8 @@ export default function SongDetail({
 
   const handleLineSelect = async (lineIdx: number) => {
     setHighlightedLineIndex(lineIdx);
-    
-    if (currentRole === 'admin' && song) {
-      if (!isBroadcasting) {
-        setIsBroadcasting(true);
-        localStorage.setItem('dasong_live_broadcast', 'true');
-        setIsFollowing(false);
-        localStorage.setItem('dasong_live_follow', 'false');
-      }
+
+    if (isBroadcasting && currentRole === 'admin' && song) {
       try {
         await broadcastState(song.id, lineIdx);
       } catch (err) {
