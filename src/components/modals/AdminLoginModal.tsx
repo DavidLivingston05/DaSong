@@ -109,7 +109,7 @@ export default function AdminLoginModal({
             </div>
 
             {error && (
-              <div className="p-3 bg-red-500/10 border border-red-550/20 text-red-400 text-xs rounded-xl flex items-center gap-2 font-medium">
+              <div className="p-3 bg-red-500/10 border border-red-500/20 text-red-400 text-xs rounded-xl flex items-center gap-2 font-medium">
                 <AlertCircle className="h-4 w-4 text-red-500 shrink-0" />
                 <span>{error}</span>
               </div>

@@ -1,7 +1,8 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
-import { Search, X, Star, Music, Plus, Database, Trash2, ArrowRight } from 'lucide-react';
+import { Search, X, Star, Music, Plus, Database, Trash2, ArrowRight, ListPlus } from 'lucide-react';
 import { SongMetadata } from '../lib/db';
-import { UserRole } from '../types';
+import { Setlist, UserRole } from '../types';
+import AddToSetlistModal from './modals/AddToSetlistModal';
 
 interface SongListProps {
   songs: SongMetadata[];
@@ -11,12 +12,13 @@ interface SongListProps {
   onDeleteSong: (id: string) => void;
   onOpenAddModal: () => void;
   onOpenUploadModal: () => void;
-  onClearLibrary?: () => void;
   currentRole: UserRole;
   searchQuery?: string;
   onSearchChange?: (query: string) => void;
   filterFavorites?: boolean;
   onFilterFavoritesChange?: (filter: boolean) => void;
+  setlists?: Setlist[];
+  onRefreshSetlists?: () => void;
 }
 
 function SongList({
@@ -32,7 +34,10 @@ function SongList({
   onSearchChange,
   filterFavorites: controlledFilterFavorites,
   onFilterFavoritesChange,
+  setlists = [],
+  onRefreshSetlists,
 }: SongListProps) {
+  const [quickSetlistSong, setQuickSetlistSong] = useState<SongMetadata | null>(null);
   const [internalSearchQuery, setInternalSearchQuery] = useState<string>('');
   const [internalFilterFavorites, setInternalFilterFavorites] = useState<boolean>(false);
 
@@ -269,19 +274,32 @@ function SongList({
                 </div>
 
                 {/* Right: Actions & Arrow */}
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex items-center gap-1.5 shrink-0">
                   {currentRole === 'admin' && (
-                    <button
-                      onClick={(e) => handleDelete(e, song.id)}
-                      className={`p-1.5 rounded-lg text-xs font-mono transition-all cursor-pointer ${
-                        pendingDeleteId === song.id
-                          ? 'bg-rose-500/20 text-rose-400 font-bold px-2.5'
-                          : 'text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10'
-                      }`}
-                      title={pendingDeleteId === song.id ? "Click again to confirm delete" : "Delete song"}
-                    >
-                      {pendingDeleteId === song.id ? 'Confirm?' : <Trash2 className="w-4 h-4" />}
-                    </button>
+                    <>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setQuickSetlistSong(song);
+                        }}
+                        className="p-1.5 rounded-lg text-zinc-400 hover:text-amber-400 hover:bg-amber-500/10 transition-colors cursor-pointer"
+                        title="Add song to setlist"
+                        aria-label={`Add ${song.title} to setlist`}
+                      >
+                        <ListPlus className="w-4 h-4" />
+                      </button>
+                      <button
+                        onClick={(e) => handleDelete(e, song.id)}
+                        className={`p-1.5 rounded-lg text-xs font-mono transition-all cursor-pointer ${
+                          pendingDeleteId === song.id
+                            ? 'bg-rose-500/20 text-rose-400 font-bold px-2.5'
+                            : 'text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10'
+                        }`}
+                        title={pendingDeleteId === song.id ? "Click again to confirm delete" : "Delete song"}
+                      >
+                        {pendingDeleteId === song.id ? 'Confirm?' : <Trash2 className="w-4 h-4" />}
+                      </button>
+                    </>
                   )}
 
                   <ArrowRight className="w-4 h-4 text-zinc-600 group-hover:text-amber-400 group-hover:translate-x-0.5 transition-all" />
@@ -327,6 +345,15 @@ function SongList({
             Load More Songs ({filteredSongs.length - visibleLimit} remaining)
           </button>
         </div>
+      )}
+      {quickSetlistSong && (
+        <AddToSetlistModal
+          isOpen={!!quickSetlistSong}
+          onClose={() => setQuickSetlistSong(null)}
+          song={quickSetlistSong}
+          setlists={setlists}
+          onRefreshSetlists={onRefreshSetlists || (() => {})}
+        />
       )}
     </div>
   );

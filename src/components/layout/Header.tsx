@@ -175,11 +175,11 @@ export default function Header({
             disabled={mongoStatus === 'connecting'}
             className={`hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[10px] font-mono font-bold border transition-all cursor-pointer shrink-0 ${
               mongoStatus === 'connected'
-                ? 'bg-[#12131A] hover:bg-[#1A1C26] text-emerald-450 border-emerald-500/20'
+                ? 'bg-[#12131A] hover:bg-[#1A1C26] text-emerald-400 border-emerald-500/20'
                 : mongoStatus === 'connecting'
-                  ? 'bg-[#12131A] hover:bg-[#1A1C26] text-amber-450 border-amber-500/25 animate-pulse'
+                  ? 'bg-[#12131A] hover:bg-[#1A1C26] text-amber-400 border-amber-500/25 animate-pulse'
                   : mongoStatus === 'error'
-                    ? 'bg-[#12131A] hover:bg-[#1A1C26] text-rose-455 border-rose-500/20'
+                    ? 'bg-[#12131A] hover:bg-[#1A1C26] text-rose-400 border-rose-500/20'
                     : 'bg-[#12131A] hover:bg-[#1A1C26] text-zinc-400 border-[#1E202B]'
             }`}
             title="Click to Force Sync with Cloud Database"

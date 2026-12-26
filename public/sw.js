@@ -1,9 +1,10 @@
-const CACHE_NAME = 'dasong-pwa-v13';
+const CACHE_NAME = 'dasong-pwa-v14';
 
 // Pre-cache core shell
 const PRECACHE_ASSETS = [
   '/',
   '/index.html',
+  '/offline.html',
   '/manifest.json',
   '/assets/icon-192-v2.png',
   '/assets/icon-512-v2.png'
@@ -68,6 +69,8 @@ self.addEventListener('fetch', (event) => {
           if (cached) return cached;
           const fallback = await caches.match('/index.html');
           if (fallback) return fallback;
+          const offlinePage = await caches.match('/offline.html');
+          if (offlinePage) return offlinePage;
           return new Response('Offline - Please reconnect to the internet', {
             status: 503,
             headers: { 'Content-Type': 'text/plain' }

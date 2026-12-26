@@ -59,7 +59,7 @@ export default function AddToSetlistModal({
       setTimeout(() => {
         setAddedSetlistId(null);
         onClose();
-      }, 1000);
+      }, 500);
     } else {
       alert(res.message || 'Failed to add song to setlist');
     }
@@ -133,9 +133,9 @@ export default function AddToSetlistModal({
             </div>
 
             {/* Key Selector */}
-            <div className="flex items-center justify-between bg-[#090A0F] p-3 rounded-xl border border-[#1E202B]">
-              <span className="text-xs font-mono text-zinc-400">Perform in Key:</span>
-              <div className="flex items-center gap-1.5">
+            <div className="bg-[#090A0F] p-3 rounded-xl border border-[#1E202B] space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-mono text-zinc-400">Perform in Key:</span>
                 <input
                   type="text"
                   value={customKey}
@@ -143,6 +143,22 @@ export default function AddToSetlistModal({
                   placeholder="G"
                   className="w-12 text-center text-xs font-mono font-bold text-amber-400 bg-[#12131A] border border-[#1E202B] rounded-lg py-1 outline-none"
                 />
+              </div>
+              <div className="flex items-center gap-1 flex-wrap">
+                {['C', 'D', 'E', 'F', 'G', 'A', 'Bb', 'Eb'].map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => setCustomKey(k)}
+                    className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border transition-colors cursor-pointer ${
+                      customKey === k
+                        ? 'bg-amber-500 text-black border-amber-500'
+                        : 'bg-[#12131A] text-zinc-400 hover:text-white border-[#1E202B]'
+                    }`}
+                  >
+                    {k}
+                  </button>
+                ))}
               </div>
             </div>
 

@@ -11,9 +11,22 @@ interface StageModeProps {
   onClose: () => void;
   broadcastSlideIndex?: number;
   onSelectSong?: (id: string) => void;
+  hasPrevSong?: boolean;
+  hasNextSong?: boolean;
+  onPrevSong?: () => void;
+  onNextSong?: () => void;
 }
 
-export default React.memo(function StageMode({ song, onClose, broadcastSlideIndex, onSelectSong }: StageModeProps) {
+export default React.memo(function StageMode({
+  song,
+  onClose,
+  broadcastSlideIndex,
+  onSelectSong,
+  hasPrevSong = false,
+  hasNextSong = false,
+  onPrevSong,
+  onNextSong,
+}: StageModeProps) {
   const [lyrics, setLyrics] = useState<string>('');
   const [activeColorPicker, setActiveColorPicker] = useState<'bg' | 'text' | null>(null);
   const [isBlackout, setIsBlackout] = useState<boolean>(false);
@@ -124,10 +137,11 @@ export default React.memo(function StageMode({ song, onClose, broadcastSlideInde
 
   // When stage mode is closed, safely exit native fullscreen
   const handleExitStage = useCallback(() => {
-    if (document.fullscreenElement) {
+    const doc = document as any;
+    if (doc.fullscreenElement || doc.webkitFullscreenElement) {
       try {
-        if (document.exitFullscreen) document.exitFullscreen();
-        else if ((document.exitFullscreen as any).webkitExitFullscreen) (document.exitFullscreen as any).webkitExitFullscreen();
+        if (doc.exitFullscreen) doc.exitFullscreen();
+        else if (doc.webkitExitFullscreen) doc.webkitExitFullscreen();
       } catch {}
     }
     onClose();
@@ -261,17 +275,23 @@ export default React.memo(function StageMode({ song, onClose, broadcastSlideInde
     return () => window.removeEventListener('resize', checkScreenSize);
   }, []);
 
-  // Listen for real-time slide broadcast updates from DaLyric TV
+  // Listen for real-time slide broadcast updates
   useEffect(() => {
     if (typeof broadcastSlideIndex === 'number' && effectiveViewMode === 'slides') {
       setCurrentSlideIndex(broadcastSlideIndex);
     }
   }, [broadcastSlideIndex, effectiveViewMode]);
 
-  // Sync display lyrics
+  // Sync display lyrics and reset slide/scroll position when song changes
   useEffect(() => {
     setLyrics(stripChords(song.lyrics));
-  }, [song.lyrics]);
+    setCurrentSlideIndex(0);
+    setHighlightedLineIndex(-1);
+    setScrolling(false);
+    if (scrollContainerRef.current) {
+      scrollContainerRef.current.scrollTop = 0;
+    }
+  }, [song.id, song.lyrics]);
 
   // Handle auto scrolling
   useEffect(() => {
@@ -860,6 +880,28 @@ export default React.memo(function StageMode({ song, onClose, broadcastSlideInde
         {isLargeScreen ? (
           <>
             <div className="flex items-center gap-3">
+              {(hasPrevSong || hasNextSong) && (
+                <div className="flex items-center gap-1 bg-zinc-900/70 p-1 rounded-lg border border-[#1E202B]">
+                  <button
+                    onClick={onPrevSong}
+                    disabled={!hasPrevSong}
+                    className="p-1.5 rounded text-zinc-300 hover:text-white hover:bg-white/10 disabled:opacity-30 disabled:pointer-events-none cursor-pointer transition-colors"
+                    title="Previous Song in Setlist"
+                    aria-label="Previous Song"
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                  </button>
+                  <button
+                    onClick={onNextSong}
+                    disabled={!hasNextSong}
+                    className="p-1.5 rounded text-zinc-300 hover:text-white hover:bg-white/10 disabled:opacity-30 disabled:pointer-events-none cursor-pointer transition-colors"
+                    title="Next Song in Setlist"
+                    aria-label="Next Song"
+                  >
+                    <ChevronRight className="h-4 w-4" />
+                  </button>
+                </div>
+              )}
               <div>
                 <span className="text-[9px] text-amber-500 tracking-widest font-mono uppercase font-bold">LIVE STAGE PRESENTATION</span>
                 <h1 className="text-lg font-bold text-white select-none leading-none mt-1">

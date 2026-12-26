@@ -134,12 +134,23 @@ const asyncHandler = (fn) => (req, res, next) => {
 
 // --- AUTH & SECURITY MIDDLEWARE ---
 
+function getConfiguredAdminPassword() {
+  if (process.env.ADMIN_PASSWORD) return process.env.ADMIN_PASSWORD;
+  console.warn('SECURITY WARNING: ADMIN_PASSWORD environment variable is not set; using default fallback.');
+  return 'admin123';
+}
+
 function getAdminToken(adminPassword) {
   return crypto.createHmac('sha256', adminPassword).update('dasong-admin-secret-seed').digest('hex');
 }
 
 function requireAdmin(req, res, next) {
-  const adminPassword = process.env.ADMIN_PASSWORD || 'admin123';
+  let adminPassword;
+  try {
+    adminPassword = getConfiguredAdminPassword();
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
   const expectedToken = getAdminToken(adminPassword);
   const authHeader = req.headers.authorization || '';
   const token = authHeader.replace(/^Bearer\s+/i, '').trim();
@@ -158,7 +169,12 @@ function requireAdmin(req, res, next) {
 // POST /api/auth — verify admin password server-side and issue token
 app.post('/api/auth', asyncHandler(async (req, res) => {
   const { password } = req.body;
-  const adminPassword = process.env.ADMIN_PASSWORD || 'admin123';
+  let adminPassword;
+  try {
+    adminPassword = getConfiguredAdminPassword();
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
   if (!password) return res.status(400).json({ success: false, error: 'Password required' });
   if (password === adminPassword) {
     const token = getAdminToken(adminPassword);
@@ -234,13 +250,16 @@ app.post('/api/songs/bulk-sync', requireAdmin, asyncHandler(async (req, res) => 
   }
 
   const { db } = await connectToDatabase();
-  const operations = songArray.map(song => ({
-    updateOne: {
-      filter: { id: song.id },
-      update: { $set: song },
-      upsert: true
-    }
-  }));
+  const operations = songArray.map(song => {
+    const { _id, ...songData } = song;
+    return {
+      updateOne: {
+        filter: { id: songData.id },
+        update: { $set: songData },
+        upsert: true
+      }
+    };
+  });
 
   const result = await db.collection('songs').bulkWrite(operations);
   res.json({
@@ -334,7 +353,7 @@ app.get('/api/setlists', asyncHandler(async (req, res) => {
 }));
 
 // POST /api/setlists
-app.post('/api/setlists', asyncHandler(async (req, res) => {
+app.post('/api/setlists', requireAdmin, asyncHandler(async (req, res) => {
   const setlist = req.body;
   if (!setlist || !setlist.id || !setlist.name) {
     return res.status(400).json({ error: 'Setlist requires id and name' });
@@ -357,7 +376,7 @@ app.post('/api/setlists', asyncHandler(async (req, res) => {
 }));
 
 // POST /api/setlists/bulk-sync
-app.post('/api/setlists/bulk-sync', asyncHandler(async (req, res) => {
+app.post('/api/setlists/bulk-sync', requireAdmin, asyncHandler(async (req, res) => {
   const list = req.body;
   const setlistArray = Array.isArray(list) ? list : [list];
   if (setlistArray.length === 0) {
@@ -390,7 +409,7 @@ app.post('/api/setlists/bulk-sync', asyncHandler(async (req, res) => {
 }));
 
 // DELETE /api/setlists/:id
-app.delete('/api/setlists/:id', asyncHandler(async (req, res) => {
+app.delete('/api/setlists/:id', requireAdmin, asyncHandler(async (req, res) => {
   const { db } = await connectToDatabase();
   const { id } = req.params;
   await db.collection('setlists').deleteOne({ id });
@@ -398,7 +417,7 @@ app.delete('/api/setlists/:id', asyncHandler(async (req, res) => {
 }));
 
 // POST /api/lyrics/scrape-url
-app.post('/api/lyrics/scrape-url', asyncHandler(async (req, res) => {
+app.post('/api/lyrics/scrape-url', requireAdmin, asyncHandler(async (req, res) => {
   const { url } = req.body;
   if (!url) {
     return res.status(400).json({ error: 'url parameter is required' });
@@ -416,7 +435,7 @@ app.post('/api/lyrics/scrape-url', asyncHandler(async (req, res) => {
     return res.status(400).json({ error: 'Only http and https protocols are supported' });
   }
 
-  const hostname = parsedUrl.hostname.toLowerCase();
+  const hostname = parsedUrl.hostname.toLowerCase().replace(/^\[|\]$/g, '');
   const isPrivateHost =
     hostname === 'localhost' ||
     hostname === '127.0.0.1' ||
@@ -424,20 +443,37 @@ app.post('/api/lyrics/scrape-url', asyncHandler(async (req, res) => {
     hostname === '0.0.0.0' ||
     hostname.endsWith('.local') ||
     hostname.endsWith('.internal') ||
+    /^127\./.test(hostname) ||
     /^10\./.test(hostname) ||
     /^192\.168\./.test(hostname) ||
     /^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(hostname) ||
-    /^169\.254\./.test(hostname);
+    /^169\.254\./.test(hostname) ||
+    /^::ffff:(127\.|10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[0-1])\.|169\.254\.)/.test(hostname) ||
+    /^(fc|fd)[0-9a-f]{2}:/i.test(hostname) ||
+    /^fe80:/i.test(hostname);
 
   if (isPrivateHost) {
     return res.status(403).json({ error: 'Access to private or local network hosts is restricted' });
   }
 
-  const response = await fetch(url, {
-    headers: {
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 10000);
+  let response;
+  try {
+    response = await fetch(url, {
+      signal: controller.signal,
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+      }
+    });
+  } catch (err) {
+    if (err && err.name === 'AbortError') {
+      return res.status(504).json({ error: 'Request timed out while fetching lyrics URL' });
     }
-  });
+    throw err;
+  } finally {
+    clearTimeout(timeoutId);
+  }
 
   if (!response.ok) {
     return res.status(response.status).json({ error: `Failed to fetch URL: ${response.statusText}` });
@@ -534,7 +570,12 @@ app.post('/api/lyrics/scrape-url', asyncHandler(async (req, res) => {
 
 // --- LIVE SERVICE LYRICS SYNC (LEADER BROADCAST & FOLLOWER MODE) ---
 
-let inMemoryBroadcast = null;
+const inMemoryBroadcasts = new Map();
+
+function normalizeBroadcastChannel(raw) {
+  const cleaned = sanitizeString(String(raw || 'global'), 64).toLowerCase().replace(/[^a-z0-9_-]/g, '');
+  return cleaned || 'global';
+}
 
 // POST /api/broadcast - update active broadcast state
 app.post('/api/broadcast', requireAdmin, asyncHandler(async (req, res) => {
@@ -542,25 +583,27 @@ app.post('/api/broadcast', requireAdmin, asyncHandler(async (req, res) => {
     return res.status(400).json({ error: 'Request body must be an object' });
   }
 
+  const channel = normalizeBroadcastChannel(req.body.channel);
   const songId = typeof req.body.songId === 'string' ? sanitizeString(req.body.songId, 200) : null;
   const activeLineIndex = typeof req.body.activeLineIndex === 'number' ? req.body.activeLineIndex : -1;
 
   const broadcastState = {
-    id: 'global',
+    id: channel,
+    channel,
     songId: songId || null,
     activeLineIndex: typeof activeLineIndex === 'number' ? activeLineIndex : -1,
     updatedAt: Date.now()
   };
 
-  inMemoryBroadcast = {
+  inMemoryBroadcasts.set(channel, {
     state: broadcastState,
     cachedAt: Date.now()
-  };
+  });
 
   try {
     const { db } = await connectToDatabase();
     await db.collection('broadcasts').updateOne(
-      { id: 'global' },
+      { id: channel },
       { $set: broadcastState },
       { upsert: true }
     );
@@ -573,31 +616,33 @@ app.post('/api/broadcast', requireAdmin, asyncHandler(async (req, res) => {
 
 // GET /api/broadcast - get current active broadcast
 app.get('/api/broadcast', asyncHandler(async (req, res) => {
+  const channel = normalizeBroadcastChannel(req.query.channel);
   const idleThreshold = 15 * 60 * 1000;
   const shortCacheMs = 1000;
+  const cached = inMemoryBroadcasts.get(channel);
 
   // Short 1s memory cache to reduce DB load under high poll volume, while keeping serverless instances fresh
-  if (inMemoryBroadcast && (Date.now() - inMemoryBroadcast.cachedAt < shortCacheMs)) {
-    if (Date.now() - inMemoryBroadcast.state.updatedAt > idleThreshold) {
+  if (cached && (Date.now() - cached.cachedAt < shortCacheMs)) {
+    if (Date.now() - cached.state.updatedAt > idleThreshold) {
       return res.status(204).end();
     }
-    return res.json(inMemoryBroadcast.state);
+    return res.json(cached.state);
   }
 
   try {
     const { db } = await connectToDatabase();
-    const broadcast = await db.collection('broadcasts').findOne({ id: 'global' }, { projection: { _id: 0 } });
+    const broadcast = await db.collection('broadcasts').findOne({ id: channel }, { projection: { _id: 0 } });
     if (!broadcast || (Date.now() - broadcast.updatedAt > idleThreshold)) {
       return res.status(204).end();
     }
-    inMemoryBroadcast = {
+    inMemoryBroadcasts.set(channel, {
       state: broadcast,
       cachedAt: Date.now()
-    };
+    });
     return res.json(broadcast);
   } catch (err) {
-    if (inMemoryBroadcast?.state && (Date.now() - inMemoryBroadcast.state.updatedAt <= idleThreshold)) {
-      return res.json(inMemoryBroadcast.state);
+    if (cached?.state && (Date.now() - cached.state.updatedAt <= idleThreshold)) {
+      return res.json(cached.state);
     }
     return res.status(204).end();
   }

@@ -26,6 +26,8 @@ interface DashboardViewProps {
   currentRole: UserRole;
   isFollowing: boolean;
   handleToggleFollow: (val: boolean) => void;
+  broadcastChannel?: string;
+  onBroadcastChannelChange?: (channel: string) => void;
   showInstallBanner: boolean;
   isInstalled: boolean;
   dismissedInstall: boolean;
@@ -64,6 +66,8 @@ interface SongSearchViewProps {
   onSearchChange?: (query: string) => void;
   filterFavorites?: boolean;
   onFilterFavoritesChange?: (filter: boolean) => void;
+  setlists?: Setlist[];
+  onRefreshSetlists?: () => void;
 }
 
 export function DashboardView({
@@ -73,6 +77,8 @@ export function DashboardView({
   currentRole,
   isFollowing,
   handleToggleFollow,
+  broadcastChannel = 'global',
+  onBroadcastChannelChange,
   showInstallBanner,
   isInstalled,
   dismissedInstall,
@@ -166,7 +172,7 @@ export function DashboardView({
 
       {/* App Install Banner */}
       {showInstallBanner && !isInstalled && !dismissedInstall && (
-        <div className="bg-gradient-to-r from-amber-500/10 via-amber-550/5 to-transparent border border-amber-500/20 p-4 md:p-5 rounded-xl relative overflow-hidden group text-left">
+        <div className="bg-gradient-to-r from-amber-500/10 via-amber-500/5 to-transparent border border-amber-500/20 p-4 md:p-5 rounded-xl relative overflow-hidden group text-left">
           <div className="flex items-start justify-between gap-4">
             <div className="flex items-start gap-3">
               <div className="p-2.5 bg-amber-500/10 border border-amber-500/30 rounded-xl text-amber-500 shrink-0">
@@ -254,24 +260,41 @@ export function DashboardView({
       </div>
 
       {/* 📡 BROADCAST CONTROL BANNER */}
-      <div className="p-5 rounded-xl bg-[#12131A] border border-[#1E202B] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 select-none text-left">
+      <div className="p-5 rounded-xl bg-[#12131A] border border-[#1E202B] flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 select-none text-left">
         <div className="flex items-center gap-3">
-          <div className={`w-3 h-3 rounded-full ${isFollowing ? 'bg-emerald-400 animate-ping' : 'bg-zinc-600'}`} />
+          <div className={`w-3 h-3 rounded-full shrink-0 ${isFollowing ? 'bg-emerald-400 animate-ping' : 'bg-zinc-600'}`} />
           <div>
             <h4 className="font-bold text-white text-sm tracking-wide">LIVE BROADCAST FOLLOW MODE</h4>
             <p className="text-xs text-zinc-400 mt-0.5">Automatically sync active lyrics on your phone with main stage display screen.</p>
           </div>
         </div>
-        <button 
-          onClick={() => handleToggleFollow(!isFollowing)}
-          className={`px-4 py-2 font-mono font-bold text-xs rounded-xl transition-all border cursor-pointer active-touch shrink-0 ${
-            isFollowing 
-              ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/20' 
-              : 'bg-zinc-900 text-zinc-200 border-zinc-700 hover:bg-zinc-850'
-          }`}
-        >
-          {isFollowing ? 'DISABLE FOLLOW MODE' : 'ENABLE FOLLOW MODE'}
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto justify-end">
+          {onBroadcastChannelChange && (
+            <select
+              value={broadcastChannel}
+              onChange={(e) => onBroadcastChannelChange(e.target.value)}
+              aria-label="Broadcast Room"
+              className="px-3 py-2 bg-[#090A0F] border border-[#1E202B] focus:border-amber-500/50 rounded-xl text-xs font-mono font-bold text-zinc-200 outline-none cursor-pointer"
+              title="Select Church Room / Service Channel"
+            >
+              <option value="global">Room: Main Sanctuary</option>
+              <option value="youth">Room: Youth Hall</option>
+              <option value="chapel">Room: Chapel / Prayer</option>
+              <option value="english">Room: English Service</option>
+              <option value="tamil">Room: Tamil Service</option>
+            </select>
+          )}
+          <button 
+            onClick={() => handleToggleFollow(!isFollowing)}
+            className={`px-4 py-2 font-mono font-bold text-xs rounded-xl transition-all border cursor-pointer active-touch shrink-0 ${
+              isFollowing 
+                ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/20' 
+                : 'bg-zinc-900 text-zinc-200 border-zinc-700 hover:bg-zinc-850'
+            }`}
+          >
+            {isFollowing ? 'DISABLE FOLLOW MODE' : 'ENABLE FOLLOW MODE'}
+          </button>
+        </div>
       </div>
 
       {/* 🎵 RECENT SONG LYRICS SECTION */}
@@ -344,6 +367,8 @@ export function SongSearchView({
   onSearchChange,
   filterFavorites,
   onFilterFavoritesChange,
+  setlists = [],
+  onRefreshSetlists,
 }: SongSearchViewProps) {
   return (
     <motion.div
@@ -378,7 +403,7 @@ export function SongSearchView({
       ) : (
         <div className="flex flex-col space-y-5 min-h-[400px]">
           {songs.length === 0 && mongoStatus === 'connecting' && (
-            <div className="w-full text-left bg-gradient-to-r from-zinc-900 via-zinc-950 to-amber-955/20 p-5 md:p-6 rounded-3xl border border-amber-500/20 shadow-lg relative overflow-hidden group animate-in slide-in-from-top duration-300">
+            <div className="w-full text-left bg-gradient-to-r from-zinc-900 via-zinc-950 to-amber-950/20 p-5 md:p-6 rounded-3xl border border-amber-500/20 shadow-lg relative overflow-hidden group animate-in slide-in-from-top duration-300">
               <div className="absolute top-1/2 -right-4 -translate-y-1/2 w-48 h-48 bg-amber-500/5 rounded-full blur-3xl group-hover:bg-amber-500/10 transition-all duration-500"></div>
               <div className="flex flex-col sm:flex-row items-center sm:items-start gap-4">
                 <div className="p-3 bg-amber-500/10 border border-amber-500/25 rounded-2xl shrink-0">
@@ -387,7 +412,7 @@ export function SongSearchView({
                 <div className="flex-1 text-center sm:text-left">
                   <h3 className="text-sm font-bold text-white flex items-center justify-center sm:justify-start gap-2">
                     Syncing Songs From Server...
-                    <span className="bg-amber-500/10 text-amber-450 text-[9px] font-mono font-black px-1.5 py-0.5 rounded border border-amber-500/20 uppercase tracking-wider">Syncing</span>
+                    <span className="bg-amber-500/10 text-amber-400 text-[9px] font-mono font-black px-1.5 py-0.5 rounded border border-amber-500/20 uppercase tracking-wider">Syncing</span>
                   </h3>
                   <p className="text-[11.5px] text-zinc-400 mt-1 select-none font-medium leading-relaxed max-w-xl">
                     We are loading the song catalogue. Your local database cache will update automatically as soon as synchronization is complete.
@@ -407,12 +432,13 @@ export function SongSearchView({
             onDeleteSong={handleDeleteSong}
             onOpenAddModal={() => setShowAddModal(true)}
             onOpenUploadModal={() => setShowUploadModal(true)}
-            onClearLibrary={handleClearLibrary}
             currentRole={currentRole}
             searchQuery={searchQuery}
             onSearchChange={onSearchChange}
             filterFavorites={filterFavorites}
             onFilterFavoritesChange={onFilterFavoritesChange}
+            setlists={setlists}
+            onRefreshSetlists={onRefreshSetlists}
           />
         </div>
       )}
@@ -426,7 +452,7 @@ interface SetlistManagerViewProps {
   songsCatalog: SongMetadata[];
   onRefreshSetlists: () => void;
   onSelectSong: (songId: string, setlistSongIds?: string[]) => void;
-  onEnterStageMode?: () => void;
+  onEnterStageMode?: (songId?: string) => void;
 }
 
 export function SetlistManagerView({

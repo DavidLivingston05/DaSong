@@ -5,7 +5,7 @@ import {
   RefreshCw, ArrowUp, ArrowDown, Maximize2
 } from 'lucide-react';
 import { Setlist, SetlistSong, UserRole } from '../types';
-import { SongMetadata, saveSetlist, deleteSetlist, fetchSetlistsFromCloud } from '../lib/db';
+import { SongMetadata, saveSetlist, clearSetlistSongs, deleteSetlist, fetchSetlistsFromCloud } from '../lib/db';
 import { motion, AnimatePresence } from 'motion/react';
 
 interface SetlistManagerProps {
@@ -14,7 +14,7 @@ interface SetlistManagerProps {
   songsCatalog: SongMetadata[];
   onRefreshSetlists: () => void;
   onSelectSong: (songId: string, setlistSongIds?: string[]) => void;
-  onEnterStageMode?: () => void;
+  onEnterStageMode?: (songId?: string) => void;
 }
 
 export default function SetlistManager({
@@ -31,7 +31,9 @@ export default function SetlistManager({
   const [editingSetlist, setEditingSetlist] = useState<Setlist | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
-  const [quickDateModalSetlist, setQuickDateModalSetlist] = useState<Setlist | null>(null);
+  const [quickEditSetlist, setQuickEditSetlist] = useState<Setlist | null>(null);
+  const [pendingClearId, setPendingClearId] = useState<string | null>(null);
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
 
   // Manual trigger cloud sync with visual feedback
   const handleManualSync = async () => {
@@ -93,14 +95,44 @@ export default function SetlistManager({
           else if (docEl.webkitRequestFullscreen) docEl.webkitRequestFullscreen();
         }
       } catch {}
-      onEnterStageMode();
+      onEnterStageMode(songIds[0]);
     }
   };
 
-  // Delete setlist confirm (Admin only)
-  const handleDelete = async (id: string, name: string) => {
+  // Clear all songs from a setlist (2-tap inline confirm, Admin only)
+  const handleClearSongs = async (id: string) => {
     if (!isAdmin) return;
-    if (!confirm(`Are you sure you want to delete setlist "${name}"?`)) return;
+    if (pendingClearId !== id) {
+      setPendingClearId(id);
+      setTimeout(() => setPendingClearId(prev => (prev === id ? null : prev)), 3500);
+      return;
+    }
+    setPendingClearId(null);
+    await clearSetlistSongs(id);
+    onRefreshSetlists();
+  };
+
+  // Remove a single song directly from a setlist card (Admin only)
+  const handleRemoveSongFromCard = async (setlist: Setlist, songIndex: number) => {
+    if (!isAdmin) return;
+    const updated: Setlist = {
+      ...setlist,
+      songs: setlist.songs.filter((_, idx) => idx !== songIndex),
+      updatedAt: Date.now()
+    };
+    await saveSetlist(updated);
+    onRefreshSetlists();
+  };
+
+  // Delete setlist (2-tap inline confirm, Admin only)
+  const handleDelete = async (id: string) => {
+    if (!isAdmin) return;
+    if (pendingDeleteId !== id) {
+      setPendingDeleteId(id);
+      setTimeout(() => setPendingDeleteId(prev => (prev === id ? null : prev)), 3500);
+      return;
+    }
+    setPendingDeleteId(null);
     await deleteSetlist(id);
     onRefreshSetlists();
   };
@@ -208,9 +240,9 @@ export default function SetlistManager({
                         {isAdmin ? (
                           <button
                             type="button"
-                            onClick={() => setQuickDateModalSetlist(setlist)}
+                            onClick={() => setQuickEditSetlist(setlist)}
                             className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#090A0F] border border-[#1E202B] hover:border-amber-500/40 text-amber-400 transition-colors cursor-pointer group/date"
-                            title="Click to quickly change date or time"
+                            title="Edit service name, date, time, or notes"
                           >
                             <Calendar className="w-3.5 h-3.5 text-amber-500" />
                             <span className="font-bold">{setlist.date}</span>
@@ -261,18 +293,36 @@ export default function SetlistManager({
                               setShowEditorModal(true);
                             }}
                             className="p-2 bg-zinc-900/80 hover:bg-zinc-800 text-zinc-300 hover:text-white border border-[#1E202B] hover:border-amber-500/40 rounded-xl text-xs transition-colors cursor-pointer flex items-center gap-1"
-                            title="Edit Setlist Order & Details"
+                            title="Edit Setlist & Add/Reorder Songs"
                           >
                             <Edit3 className="w-4 h-4 text-amber-400" />
                             <span className="hidden sm:inline font-bold text-[11px]">Edit</span>
                           </button>
 
+                          {setlist.songs.length > 0 && (
+                            <button
+                              onClick={() => handleClearSongs(setlist.id)}
+                              className={`p-2 rounded-xl text-xs font-mono transition-colors cursor-pointer border ${
+                                pendingClearId === setlist.id
+                                  ? 'bg-amber-500/20 text-amber-300 border-amber-500/40 font-bold px-2.5'
+                                  : 'bg-zinc-900/80 hover:bg-zinc-800 text-zinc-400 hover:text-amber-400 border-[#1E202B]'
+                              }`}
+                              title={pendingClearId === setlist.id ? 'Click again to clear all songs' : 'Clear all songs from this setlist'}
+                            >
+                              {pendingClearId === setlist.id ? 'Clear?' : 'Clear'}
+                            </button>
+                          )}
+
                           <button
-                            onClick={() => handleDelete(setlist.id, setlist.name)}
-                            className="p-2 bg-zinc-900/80 hover:bg-rose-950/40 text-zinc-400 hover:text-rose-400 border border-[#1E202B] hover:border-rose-500/30 rounded-xl text-xs transition-colors cursor-pointer"
-                            title="Delete Setlist"
+                            onClick={() => handleDelete(setlist.id)}
+                            className={`p-2 rounded-xl text-xs font-mono transition-colors cursor-pointer border ${
+                              pendingDeleteId === setlist.id
+                                ? 'bg-rose-500/20 text-rose-300 border-rose-500/40 font-bold px-2.5'
+                                : 'bg-zinc-900/80 hover:bg-rose-950/40 text-zinc-400 hover:text-rose-400 border-[#1E202B] hover:border-rose-500/30'
+                            }`}
+                            title={pendingDeleteId === setlist.id ? 'Click again to confirm delete' : 'Delete Setlist'}
                           >
-                            <Trash2 className="w-4 h-4" />
+                            {pendingDeleteId === setlist.id ? 'Delete?' : <Trash2 className="w-4 h-4" />}
                           </button>
                         </>
                       )}
@@ -304,10 +354,24 @@ export default function SetlistManager({
                           </span>
                         </div>
 
-                        <div className="flex items-center gap-2 shrink-0">
+                        <div className="flex items-center gap-1.5 shrink-0">
                           <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold bg-zinc-900 text-amber-400 border border-zinc-800">
                             Key: {song.customKey || song.key || 'G'}
                           </span>
+                          {isAdmin && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleRemoveSongFromCard(setlist, idx);
+                              }}
+                              className="p-1 rounded-md text-zinc-600 hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                              title="Remove song from setlist"
+                              aria-label={`Remove ${song.title}`}
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                           <ArrowRight className="w-3.5 h-3.5 text-zinc-600 group-hover/item:text-amber-400 transition-colors" />
                         </div>
                       </div>
@@ -332,7 +396,7 @@ export default function SetlistManager({
                 </div>
 
                 {/* Card Footer Actions */}
-                <div className="pt-2 border-t border-[#1E202B]/60 flex items-center justify-between gap-3">
+                <div className="pt-2 border-t border-[#1E202B]/60 flex items-center justify-between gap-3 flex-wrap">
                   {isAdmin ? (
                     <button
                       type="button"
@@ -340,34 +404,34 @@ export default function SetlistManager({
                         setEditingSetlist(setlist);
                         setShowEditorModal(true);
                       }}
-                      className="text-xs font-bold text-zinc-400 hover:text-amber-400 flex items-center gap-1.5 transition-colors cursor-pointer"
+                      className="text-xs font-bold text-amber-400 hover:text-amber-300 flex items-center gap-1.5 transition-colors cursor-pointer"
                     >
-                      <Edit3 className="w-3.5 h-3.5" />
-                      <span>Reorder & Edit Songs</span>
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Add / Reorder Songs</span>
                     </button>
                   ) : (
                     <span className="text-[11px] font-mono text-zinc-500">
-                      {setlist.songs.length} {setlist.songs.length === 1 ? 'song' : 'songs'} in worship order
+                      {setlist.songs.length} {setlist.songs.length === 1 ? 'song' : 'songs'} in service
                     </span>
                   )}
 
                   {setlist.songs.length > 0 && (
-                    <div className="flex items-center gap-2 ml-auto flex-wrap sm:flex-nowrap">
+                    <div className="flex items-center gap-2 ml-auto">
+                      <button
+                        onClick={() => handlePlaySetlist(setlist, false)}
+                        className="flex items-center gap-1.5 px-3.5 py-2 bg-[#090A0F] hover:bg-[#1A1C26] text-zinc-200 hover:text-white border border-[#1E202B] font-bold rounded-xl text-xs transition-all cursor-pointer active-touch"
+                        title="View Setlist Songs & Chords"
+                      >
+                        <Play className="w-3.5 h-3.5 text-amber-500" />
+                        <span>View</span>
+                      </button>
                       <button
                         onClick={() => handlePlaySetlist(setlist, true)}
                         className="flex items-center gap-1.5 px-3.5 py-2 bg-amber-500 hover:bg-amber-400 text-black font-extrabold rounded-xl text-xs transition-all shadow-md shadow-amber-500/20 cursor-pointer active-touch"
                         title="Present Setlist in Full Screen"
                       >
                         <Maximize2 className="w-3.5 h-3.5 stroke-[2.5]" />
-                        <span>Full Screen</span>
-                      </button>
-                      <button
-                        onClick={() => handlePlaySetlist(setlist, false)}
-                        className="flex items-center gap-1.5 px-3.5 py-2 bg-[#12131A] hover:bg-[#1A1C26] text-zinc-200 hover:text-white border border-[#1E202B] font-bold rounded-xl text-xs transition-all cursor-pointer active-touch"
-                        title="Open Setlist in Song View"
-                      >
-                        <Play className="w-3.5 h-3.5 text-amber-500" />
-                        <span>Open Setlist</span>
+                        <span>Present</span>
                       </button>
                     </div>
                   )}
@@ -413,16 +477,16 @@ export default function SetlistManager({
         </div>
       )}
 
-      {/* 🚀 QUICK DATE & TIME CHANGER MODAL - Admin Only */}
-      {isAdmin && quickDateModalSetlist && (
+      {/* 🚀 QUICK SERVICE DETAILS MODAL (Name, Date, Time, Notes) - Admin Only */}
+      {isAdmin && quickEditSetlist && (
         <QuickDateChangerModal
-          setlist={quickDateModalSetlist}
-          onClose={() => setQuickDateModalSetlist(null)}
+          setlist={quickEditSetlist}
+          onClose={() => setQuickEditSetlist(null)}
           onSave={async (updated) => {
             if (!isAdmin) return;
             await saveSetlist(updated);
             onRefreshSetlists();
-            setQuickDateModalSetlist(null);
+            setQuickEditSetlist(null);
           }}
         />
       )}
@@ -457,8 +521,10 @@ interface QuickDateChangerModalProps {
 }
 
 function QuickDateChangerModal({ setlist, onClose, onSave }: QuickDateChangerModalProps) {
+  const [name, setName] = useState(setlist.name);
   const [date, setDate] = useState(setlist.date);
   const [time, setTime] = useState(setlist.time || '09:00 AM');
+  const [notes, setNotes] = useState(setlist.notes || '');
   const [saving, setSaving] = useState(false);
 
   // Quick preset shortcuts
@@ -472,13 +538,15 @@ function QuickDateChangerModal({ setlist, onClose, onSave }: QuickDateChangerMod
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!date.trim()) return;
+    if (!name.trim() || !date.trim()) return;
     setSaving(true);
     try {
       await onSave({
         ...setlist,
+        name: name.trim(),
         date: date.trim(),
         time: time.trim() || undefined,
+        notes: notes.trim() || undefined,
         updatedAt: Date.now()
       });
     } finally {
@@ -487,22 +555,34 @@ function QuickDateChangerModal({ setlist, onClose, onSave }: QuickDateChangerMod
   };
 
   return (
-    <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-      <div className="bg-[#12131A] w-full max-w-md rounded-2xl p-5 sm:p-6 space-y-4 border border-[#1E202B] shadow-2xl text-zinc-300">
+    <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="bg-[#12131A] w-full max-w-md rounded-2xl p-5 sm:p-6 space-y-4 border border-[#1E202B] shadow-2xl text-zinc-300" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between border-b border-[#1E202B] pb-3">
           <div className="flex items-center gap-2">
             <Calendar className="w-5 h-5 text-amber-500" />
-            <h3 className="font-bold text-base text-white">Change Service Date & Time</h3>
+            <h3 className="font-bold text-base text-white">Edit Service Details</h3>
           </div>
-          <button onClick={onClose} className="p-1.5 hover:bg-[#1A1C26] rounded-lg text-zinc-400">
+          <button onClick={onClose} className="p-1.5 hover:bg-[#1A1C26] rounded-lg text-zinc-400 cursor-pointer">
             <X className="w-4 h-4" />
           </button>
         </div>
 
         <form onSubmit={handleSave} className="space-y-4">
+          <div className="space-y-1 text-left">
+            <label className="text-[11px] font-mono uppercase font-bold text-zinc-400">Service Name *</label>
+            <input
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. Sunday Morning Worship"
+              required
+              className="w-full p-2.5 bg-[#090A0F] border border-[#1E202B] focus:border-amber-500/50 rounded-xl text-white outline-none text-xs font-bold"
+            />
+          </div>
+
           {/* Quick Date Presets */}
           <div className="space-y-1 text-left">
-            <label className="text-[10px] font-mono uppercase text-zinc-400 font-bold">1-Tap Shortcuts</label>
+            <label className="text-[10px] font-mono uppercase text-zinc-400 font-bold">1-Tap Date Shortcuts</label>
             <div className="flex items-center gap-1.5 flex-wrap">
               <button
                 type="button"
@@ -530,7 +610,7 @@ function QuickDateChangerModal({ setlist, onClose, onSave }: QuickDateChangerMod
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1 text-left">
-              <label className="text-[11px] font-mono uppercase font-bold text-zinc-400">Date (YYYY-MM-DD)</label>
+              <label className="text-[11px] font-mono uppercase font-bold text-zinc-400">Date *</label>
               <input
                 type="date"
                 value={date}
@@ -551,11 +631,22 @@ function QuickDateChangerModal({ setlist, onClose, onSave }: QuickDateChangerMod
             </div>
           </div>
 
+          <div className="space-y-1 text-left">
+            <label className="text-[11px] font-mono uppercase font-bold text-zinc-400">Service Notes</label>
+            <textarea
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="Optional notes for musicians & singers..."
+              rows={2}
+              className="w-full p-2.5 bg-[#090A0F] border border-[#1E202B] focus:border-amber-500/50 rounded-xl text-white outline-none text-xs"
+            />
+          </div>
+
           <div className="flex gap-2 justify-end pt-2 border-t border-[#1E202B]">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 text-xs font-semibold text-zinc-400 hover:text-white"
+              className="px-4 py-2 text-xs font-semibold text-zinc-400 hover:text-white cursor-pointer"
             >
               Cancel
             </button>
@@ -564,7 +655,7 @@ function QuickDateChangerModal({ setlist, onClose, onSave }: QuickDateChangerMod
               disabled={saving}
               className="px-5 py-2 bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs rounded-xl shadow-md cursor-pointer disabled:opacity-50"
             >
-              {saving ? 'Saving...' : 'Update Date & Time'}
+              {saving ? 'Saving...' : 'Save Changes'}
             </button>
           </div>
         </form>
@@ -892,14 +983,25 @@ function SetlistEditorModal({
 
               {/* 🎵 SETLIST SONG ORDER BUILDER */}
               <div className="space-y-2.5 text-left">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <label className="text-xs font-mono uppercase font-bold text-white flex items-center gap-2">
                     <Music className="w-4 h-4 text-amber-400" />
                     <span>Songs In Order ({songs.length})</span>
                   </label>
-                  <span className="text-[10px] text-zinc-400 font-mono">
-                    Use ▲ ▼ to arrange the order of worship
-                  </span>
+                  <div className="flex items-center gap-2">
+                    {songs.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setSongs([])}
+                        className="px-2.5 py-1 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/25 text-[10px] font-mono font-bold cursor-pointer transition-colors"
+                      >
+                        Clear All
+                      </button>
+                    )}
+                    <span className="hidden sm:inline text-[10px] text-zinc-400 font-mono">
+                      ▲ ▼ to reorder
+                    </span>
+                  </div>
                 </div>
 
                 <div className="bg-[#090A0F] border border-[#1E202B] rounded-2xl p-3 space-y-2 max-h-64 overflow-y-auto">
@@ -1018,16 +1120,16 @@ function SetlistEditorModal({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-44 overflow-y-auto p-1">
                   {filteredCatalog.map((catSong) => {
-                    const isAdded = songs.some(s => s.id === catSong.id);
+                    const existingIndex = songs.findIndex(s => s.id === catSong.id);
+                    const isAdded = existingIndex !== -1;
                     return (
                       <button
                         key={catSong.id}
                         type="button"
-                        onClick={() => handleAddSong(catSong)}
-                        disabled={isAdded}
+                        onClick={() => isAdded ? handleRemoveSong(existingIndex) : handleAddSong(catSong)}
                         className={`p-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition-colors cursor-pointer text-xs ${
                           isAdded
-                            ? 'bg-amber-500/10 border-amber-500/30 text-amber-400/80 cursor-default'
+                            ? 'bg-amber-500/15 border-amber-500/40 text-amber-300 hover:bg-rose-500/10 hover:border-rose-500/30'
                             : 'bg-[#090A0F] border-[#1E202B] hover:border-amber-500/40 text-zinc-300 hover:text-white'
                         }`}
                       >
@@ -1040,7 +1142,7 @@ function SetlistEditorModal({
                           )}
                         </div>
                         {isAdded ? (
-                          <span className="text-[10px] font-mono text-emerald-400 font-bold shrink-0">In Setlist</span>
+                          <span className="text-[10px] font-mono text-emerald-400 font-bold shrink-0">✓ Added</span>
                         ) : (
                           <Plus className="w-4 h-4 text-amber-400 shrink-0" />
                         )}

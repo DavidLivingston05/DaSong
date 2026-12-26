@@ -10,8 +10,14 @@ export function canMutateCloud(): boolean {
   return savedRole === 'admin';
 }
 
-export function shouldSkipSync(): boolean {
-  return false;
+export function getBroadcastChannel(): string {
+  if (typeof window === 'undefined') return 'global';
+  return localStorage.getItem('dasong_broadcast_channel') || 'global';
+}
+
+export function setBroadcastChannel(channel: string): void {
+  if (typeof window === 'undefined') return;
+  localStorage.setItem('dasong_broadcast_channel', channel || 'global');
 }
 
 // Module-level IDB connection cache — opened once, reused for all operations (#14)
@@ -354,14 +360,18 @@ export async function saveSongsBatch(songs: Song[]): Promise<void> {
     localStorage.setItem('dasong_local_max_updated_at', String(maxTime));
   }
 
-  // Everyone can upload/add songs to MongoDB Cloud
+  if (!canMutateCloud()) {
+    return;
+  }
+
+  // Only admins can upload/add songs to MongoDB Cloud
   const ids = songs.map(s => s.id);
   addUnsyncedSongIds(ids);
   
   // Background cloud sync in 50-item batches to prevent server payload bottlenecks
   const batchSize = 50;
   for (let i = 0; i < songs.length; i += batchSize) {
-    const chunk = songs.slice(i, i + batchSize);
+    const chunk = songs.slice(i, i + batchSize).map(stripMongoId);
     const chunkIds = chunk.map(s => s.id);
     apiRequest('/api/songs/bulk-sync', {
       method: 'POST',
@@ -380,13 +390,17 @@ export async function saveSong(song: Song): Promise<void> {
   const now = song.updatedAt || song.createdAt || Date.now();
   localStorage.setItem('dasong_local_max_updated_at', String(now));
 
-  // Everyone can upload/add songs to MongoDB Cloud
+  if (!canMutateCloud()) {
+    return;
+  }
+
+  // Only admins can upload/add songs to MongoDB Cloud
   addUnsyncedSongIds([song.id]);
   
   // Background cloud sync via bulk-sync endpoint
   apiRequest('/api/songs/bulk-sync', {
     method: 'POST',
-    body: JSON.stringify([song])
+    body: JSON.stringify([stripMongoId(song)])
   }).then(() => {
     removeUnsyncedSongIds([song.id]);
   }).catch(err => {
@@ -534,21 +548,24 @@ export async function authAdmin(password: string): Promise<{ success: boolean; t
 // --- LIVE SERVICE LYRICS SYNC SYNCING ACTIONS ---
 
 export interface BroadcastState {
+  channel?: string;
   songId: string | null;
   activeLineIndex: number;
   updatedAt: number;
 }
 
-export async function broadcastState(songId: string | null, activeLineIndex: number): Promise<{ success: boolean; broadcast: BroadcastState }> {
+export async function broadcastState(songId: string | null, activeLineIndex: number, channel?: string): Promise<{ success: boolean; broadcast: BroadcastState }> {
+  const targetChannel = channel || getBroadcastChannel();
   return apiRequest('/api/broadcast', {
     method: 'POST',
-    body: JSON.stringify({ songId, activeLineIndex })
+    body: JSON.stringify({ songId, activeLineIndex, channel: targetChannel })
   });
 }
 
-export async function getBroadcastState(): Promise<BroadcastState | null> {
+export async function getBroadcastState(channel?: string): Promise<BroadcastState | null> {
   try {
-    return await apiRequest('/api/broadcast');
+    const targetChannel = encodeURIComponent(channel || getBroadcastChannel());
+    return await apiRequest(`/api/broadcast?channel=${targetChannel}`);
   } catch (err) {
     console.error('Failed to get broadcast state:', err);
     return null;
@@ -560,13 +577,37 @@ export async function getBroadcastState(): Promise<BroadcastState | null> {
 // -------------------------------------------------------------------------
 
 const SETLISTS_STORAGE_KEY = 'dasong_setlists';
+const UNSYNCED_SETLISTS_KEY = 'dasong_unsynced_setlist_ids';
+
+function getUnsyncedSetlistIds(): string[] {
+  try {
+    const raw = localStorage.getItem(UNSYNCED_SETLISTS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function addUnsyncedSetlistId(id: string): void {
+  const current = new Set(getUnsyncedSetlistIds());
+  current.add(id);
+  localStorage.setItem(UNSYNCED_SETLISTS_KEY, JSON.stringify(Array.from(current)));
+}
+
+function removeUnsyncedSetlistId(id: string): void {
+  const current = new Set(getUnsyncedSetlistIds());
+  current.delete(id);
+  localStorage.setItem(UNSYNCED_SETLISTS_KEY, JSON.stringify(Array.from(current)));
+}
 
 export function getSetlists(): Setlist[] {
   try {
     const raw = localStorage.getItem(SETLISTS_STORAGE_KEY);
     if (!raw) return [];
     const list: Setlist[] = JSON.parse(raw);
-    return list.sort((a, b) => b.date.localeCompare(a.date) || b.updatedAt - a.updatedAt);
+    return list.sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.updatedAt || 0) - (a.updatedAt || 0));
   } catch (err) {
     console.error('Failed to load local setlists:', err);
     return [];
@@ -585,14 +626,17 @@ export async function saveSetlist(setlist: Setlist): Promise<void> {
     updatedAt: Date.now()
   };
 
-  let updatedList: Setlist[];
-  if (existingIdx >= 0) {
-    updatedList = current.map(s => s.id === setlist.id ? updatedSetlist : s);
-  } else {
-    updatedList = [updatedSetlist, ...current];
-  }
+  const updatedList = existingIdx >= 0
+    ? current.map(s => s.id === setlist.id ? updatedSetlist : s)
+    : [updatedSetlist, ...current];
 
   saveLocalSetlists(updatedList);
+
+  if (!canMutateCloud()) {
+    return;
+  }
+
+  addUnsyncedSetlistId(updatedSetlist.id);
 
   // Sync to MongoDB Cloud
   try {
@@ -600,15 +644,35 @@ export async function saveSetlist(setlist: Setlist): Promise<void> {
       method: 'POST',
       body: JSON.stringify(updatedSetlist)
     });
+    removeUnsyncedSetlistId(updatedSetlist.id);
   } catch (err) {
-    console.warn('Setlist cloud sync notice:', err);
+    console.warn('Setlist cloud sync notice (queued for retry):', err);
   }
+}
+
+export async function clearSetlistSongs(id: string): Promise<Setlist | null> {
+  const current = getSetlists();
+  const target = current.find(s => s.id === id);
+  if (!target) return null;
+
+  const cleared: Setlist = {
+    ...target,
+    songs: [],
+    updatedAt: Date.now()
+  };
+  await saveSetlist(cleared);
+  return cleared;
 }
 
 export async function deleteSetlist(id: string): Promise<void> {
   const current = getSetlists();
   const updatedList = current.filter(s => s.id !== id);
   saveLocalSetlists(updatedList);
+  removeUnsyncedSetlistId(id);
+
+  if (!canMutateCloud()) {
+    return;
+  }
 
   try {
     await apiRequest(`/api/setlists/${id}`, {
@@ -660,40 +724,44 @@ export async function fetchSetlistsFromCloud(): Promise<Setlist[]> {
       const local = getSetlists();
       const localMap = new Map(local.map(s => [s.id, s]));
       const cloudMap = new Map(cloudSetlists.map(s => [s.id, s]));
+      const unsyncedIds = new Set(getUnsyncedSetlistIds());
+      const isAdmin = canMutateCloud();
 
       const merged: Setlist[] = [];
-      const allIds = new Set([...localMap.keys(), ...cloudMap.keys()]);
-
-      let needsCloudUpload = false;
       const toUpload: Setlist[] = [];
 
-      for (const id of allIds) {
+      // 1. Process all cloud setlists (cloud is authoritative unless local has an unsynced admin edit)
+      for (const [id, c] of cloudMap.entries()) {
         const l = localMap.get(id);
-        const c = cloudMap.get(id);
-        if (l && c) {
-          if ((l.updatedAt || 0) > (c.updatedAt || 0)) {
-            merged.push(l);
-            toUpload.push(l);
-            needsCloudUpload = true;
-          } else {
-            merged.push(c);
-          }
-        } else if (c) {
-          merged.push(c);
-        } else if (l) {
+        if (isAdmin && l && unsyncedIds.has(id) && (l.updatedAt || 0) > (c.updatedAt || 0)) {
           merged.push(l);
           toUpload.push(l);
-          needsCloudUpload = true;
+        } else {
+          merged.push(c);
+          if (unsyncedIds.has(id)) removeUnsyncedSetlistId(id);
+        }
+      }
+
+      // 2. Only keep local-only setlists if they are explicitly queued as unsynced admin creations
+      //    (prevents deleted setlists from being resurrected by other devices!)
+      if (isAdmin) {
+        for (const [id, l] of localMap.entries()) {
+          if (!cloudMap.has(id) && unsyncedIds.has(id)) {
+            merged.push(l);
+            toUpload.push(l);
+          }
         }
       }
 
       merged.sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.updatedAt || 0) - (a.updatedAt || 0));
       saveLocalSetlists(merged);
 
-      if (needsCloudUpload && toUpload.length > 0) {
+      if (isAdmin && toUpload.length > 0) {
         apiRequest('/api/setlists/bulk-sync', {
           method: 'POST',
           body: JSON.stringify(toUpload)
+        }).then(() => {
+          toUpload.forEach(s => removeUnsyncedSetlistId(s.id));
         }).catch(err => console.warn('Setlist auto-sync push error:', err));
       }
 

@@ -16,6 +16,8 @@ import {
   SongMetadata,
   syncWithMongoDB,
   getBroadcastState,
+  getBroadcastChannel,
+  setBroadcastChannel,
   getSetlists,
   fetchSetlistsFromCloud
 } from './lib/db';
@@ -150,8 +152,16 @@ export default function App() {
   const [isFollowing, setIsFollowing] = useState<boolean>(() => {
     return localStorage.getItem('dasong_live_follow') === 'true';
   });
+  const [broadcastChannel, setBroadcastChannelState] = useState<string>(() => getBroadcastChannel());
   const [adminBroadcast, setAdminBroadcast] = useState<{ songId: string; songTitle?: string } | null>(null);
   const [dismissedBroadcastSongId, setDismissedBroadcastSongId] = useState<string | null>(null);
+
+  const handleBroadcastChannelChange = useCallback((channel: string) => {
+    setBroadcastChannel(channel);
+    setBroadcastChannelState(channel);
+    setAdminBroadcast(null);
+    setDismissedBroadcastSongId(null);
+  }, []);
 
   const [activeTab, setActiveTab] = useState<'dashboard' | 'search' | 'setlists'>('search');
   const [songSourceTab, setSongSourceTab] = useState<'search' | 'dashboard'>('search');
@@ -399,6 +409,23 @@ export default function App() {
     initApp();
   }, [syncSongsList, refreshSetlists, triggerMongoSync]);
 
+  // Auto-refresh setlists across devices when opening Setlists tab or returning to the app
+  useEffect(() => {
+    if (activeTab === 'setlists') {
+      refreshSetlists();
+    }
+  }, [activeTab, refreshSetlists]);
+
+  useEffect(() => {
+    const handleVisibilitySync = () => {
+      if (document.visibilityState === 'visible') {
+        refreshSetlists();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilitySync);
+    return () => document.removeEventListener('visibilitychange', handleVisibilitySync);
+  }, [refreshSetlists]);
+
   // Handle shared link and PWA shortcut query parameters on mount
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -535,7 +562,7 @@ export default function App() {
       active = false;
       clearInterval(interval);
     };
-  }, [isFollowing, selectedSongId, songs, dismissedBroadcastSongId, adminBroadcast]);
+  }, [isFollowing, selectedSongId, songs, dismissedBroadcastSongId, adminBroadcast, broadcastChannel]);
 
   const handleAcceptFollow = () => {
     if (!adminBroadcast) return;
@@ -632,13 +659,16 @@ export default function App() {
 
     setSongs(prev => prev.map(s => s.id === id ? { ...s, favorite: !currentFav } : s));
 
-    try {
-      const fullSong = await getSongById(id);
-      if (fullSong) {
-        await saveSong({ ...fullSong, favorite: !currentFav });
+    // Only admins sync song mutations to MongoDB; regular users keep personal favorites locally
+    if (currentRole === 'admin') {
+      try {
+        const fullSong = await getSongById(id);
+        if (fullSong) {
+          await saveSong({ ...fullSong, favorite: !currentFav });
+        }
+      } catch (err) {
+        console.error('Failed to persist favorite toggle:', err);
       }
-    } catch (err) {
-      console.error('Failed to persist favorite toggle:', err);
     }
   };
 
@@ -704,17 +734,27 @@ export default function App() {
     }
   };
 
-  const handleEnterStageMode = async () => {
-    if (!selectedSongId) return;
+  const handleEnterStageMode = useCallback(async (songIdOverride?: string) => {
+    const targetId = songIdOverride || selectedSongId;
+    if (!targetId) return;
     try {
-      const fullSong = await getSongById(selectedSongId);
+      const fullSong = await getSongById(targetId);
       if (fullSong) {
         setStageModeSong(fullSong);
       }
     } catch (err) {
       alert('Error initializing stage mode: ' + err);
     }
-  };
+  }, [selectedSongId]);
+
+  const stageQueueIds = useMemo(() => {
+    if (activeSetlistQueue && activeSetlistQueue.length > 0) return activeSetlistQueue;
+    return songs.map(s => s.id);
+  }, [activeSetlistQueue, songs]);
+
+  const stageQueueIndex = stageModeSong ? stageQueueIds.indexOf(stageModeSong.id) : -1;
+  const stagePrevSongId = stageQueueIndex > 0 ? stageQueueIds[stageQueueIndex - 1] : null;
+  const stageNextSongId = stageQueueIndex >= 0 && stageQueueIndex < stageQueueIds.length - 1 ? stageQueueIds[stageQueueIndex + 1] : null;
 
   const recentSongs = useMemo(() => {
     return recentSongIds
@@ -853,6 +893,8 @@ export default function App() {
               currentRole={currentRole}
               isFollowing={isFollowing}
               handleToggleFollow={handleToggleFollow}
+              broadcastChannel={broadcastChannel}
+              onBroadcastChannelChange={handleBroadcastChannelChange}
               showInstallBanner={showInstallBanner}
               isInstalled={isInstalled}
               dismissedInstall={dismissedInstall}
@@ -893,6 +935,8 @@ export default function App() {
               onSearchChange={handleSearchChange}
               filterFavorites={filterFavorites}
               onFilterFavoritesChange={handleFilterFavoritesChange}
+              setlists={setlists}
+              onRefreshSetlists={refreshSetlists}
             />
           )}
 
@@ -949,6 +993,22 @@ export default function App() {
                 }
               });
               handleSelectSong(id);
+            }}
+            hasPrevSong={!!stagePrevSongId}
+            hasNextSong={!!stageNextSongId}
+            onPrevSong={() => {
+              if (!stagePrevSongId) return;
+              getSongById(stagePrevSongId).then(fullSong => {
+                if (fullSong) setStageModeSong(fullSong);
+              });
+              handleSelectSong(stagePrevSongId, activeSetlistQueue || undefined);
+            }}
+            onNextSong={() => {
+              if (!stageNextSongId) return;
+              getSongById(stageNextSongId).then(fullSong => {
+                if (fullSong) setStageModeSong(fullSong);
+              });
+              handleSelectSong(stageNextSongId, activeSetlistQueue || undefined);
             }}
           />
         </Suspense>

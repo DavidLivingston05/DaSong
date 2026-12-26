@@ -20,7 +20,6 @@ interface SongDetailProps {
   currentRole: UserRole;
   backLabel?: string;
   setlistSongIds?: string[];
-  tempBroadcastSong?: Song | null;
   songsMetadata?: SongMetadata[];
   isFavorite?: boolean;
   onExportSong?: (song: Song) => void;
@@ -38,7 +37,6 @@ export default function SongDetail({
   currentRole,
   backLabel,
   setlistSongIds,
-  tempBroadcastSong = null,
   songsMetadata,
   isFavorite = false,
   onExportSong,
@@ -647,25 +645,15 @@ export default function SongDetail({
     async function loadSong() {
       setLoading(true);
       try {
-        if (songId === 'dalyric-broadcast-temp' && tempBroadcastSong) {
-          setSong(tempBroadcastSong);
+        const fullSong = await getSongById(songId);
+        if (fullSong) {
+          setSong(fullSong);
           setEditForm({
-            title: tempBroadcastSong.title,
-            author: tempBroadcastSong.author || 'DaLyric Broadcast',
-            key: tempBroadcastSong.key || 'G',
-            lyrics: tempBroadcastSong.lyrics
+            title: fullSong.title,
+            author: fullSong.author || 'Unknown Author',
+            key: fullSong.key || 'G',
+            lyrics: fullSong.lyrics
           });
-        } else {
-          const fullSong = await getSongById(songId);
-          if (fullSong) {
-            setSong(fullSong);
-            setEditForm({
-              title: fullSong.title,
-              author: fullSong.author || 'Unknown Author',
-              key: fullSong.key || 'G',
-              lyrics: fullSong.lyrics
-            });
-          }
         }
         
         // Smoother automatic scroll trigger
@@ -682,11 +670,14 @@ export default function SongDetail({
       }
     }
     
-    // Stop scroll when loading another song
+    // Stop scroll & reset highlight when loading another song
     setScrolling(false);
     setAutoScrollSpeed(0);
+    if (!isBroadcasting) {
+      setHighlightedLineIndex(-1);
+    }
     loadSong();
-  }, [songId, tempBroadcastSong]);
+  }, [songId]);
 
   // Handle auto-scroll loop ticks
   useEffect(() => {
